@@ -21,12 +21,13 @@ public class UsersController(IMediator mediator) : ControllerBase
         {
             var response = await mediator.Send(new SignupCommand(request));
 
-            SetCookie(response.AccessToken);
+            SetAuthCookie(response.AccessToken);
 
-            return CreatedAtAction(
-                nameof(Signup),
-                new { response.Id },
-                new { response.Id });
+            return StatusCode(201, new
+            {
+                response.Id,
+                response.AccessToken
+            });
         }
         catch (ConflictException e)
         {
@@ -46,9 +47,13 @@ public class UsersController(IMediator mediator) : ControllerBase
         {
             var response = await mediator.Send(new LoginCommand(request));
 
-            SetCookie(response.AccessToken);
+            SetAuthCookie(response.AccessToken);
 
-            return Ok(response.Id);
+            return Ok(new
+            {
+                response.Id,
+                response.AccessToken
+            });
         }
         catch (NotFoundException e)
         {
@@ -72,6 +77,8 @@ public class UsersController(IMediator mediator) : ControllerBase
         {
             Response.Cookies.Delete(CookieName);
 
+            Console.WriteLine("Logout successful");
+
             return Ok("Logout successful");
         }
         catch (Exception e)
@@ -80,16 +87,46 @@ public class UsersController(IMediator mediator) : ControllerBase
         }
     }
 
-    private void SetCookie(string accessToken)
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request)
+    {
+        try
+        {
+            var response = await mediator.Send(new RefreshTokenCommand(request));
+
+            SetAuthCookie(response.AccessToken);
+
+            return Ok(new
+            {
+                response.AccessToken,
+                response.RefreshToken
+            });
+        }
+        catch (UnauthorizedAccessException e)
+        {
+            return Unauthorized(e.Message);
+        }
+        catch (InvalidDetailsException e)
+        {
+            return BadRequest(e.Message);
+        }
+        catch (Exception e)
+        {
+            return StatusCode(500, e.Message);
+        }
+    }
+
+    private void SetAuthCookie(string token)
     {
         Response.Cookies.Append(
             CookieName,
-            accessToken,
+            token,
             new CookieOptions
             {
                 HttpOnly = true,
                 Secure = true,
-                SameSite = SameSiteMode.Strict,
+                SameSite = SameSiteMode.None,
                 Expires = DateTimeOffset.UtcNow.AddDays(7)
             });
     }
